@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 env:
-  SEMCONV_CONFORMANCE_REF: 22e2ff3cb8407aba484385cf64b423fc89b5018b
+  SEMCONV_CONFORMANCE_REF: e36a291581b97ae8f205a21d0efa3138eff851d3
 
 jobs:
   conformance:
@@ -73,9 +73,9 @@ jobs:
 
       - name: Set up conformance
         if: matrix.setup == 'action'
-        uses: adityareddy-dev/semantic-conventions-conformance/.github/actions/setup-conformance@22e2ff3cb8407aba484385cf64b423fc89b5018b
+        uses: adityareddy-dev/semantic-conventions-conformance/.github/actions/setup-conformance@e36a291581b97ae8f205a21d0efa3138eff851d3
         with:
-          runner: gen-ai
+          domain: gen-ai
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
