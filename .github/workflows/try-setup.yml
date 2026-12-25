@@ -1,0 +1,98 @@
+name: Try setup-conformance
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+env:
+  SEMCONV_CONFORMANCE_REF: 7d7abc243c9c0facad085db7c5c9ed295c33cb00
+
+jobs:
+  conformance:
+    name: ${{ matrix.package }} (${{ matrix.setup }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [instrumentation-beeai, instrumentation-langchain, instrumentation-openai]
+        setup: [steps, action]
+    env:
+      PKG_NAME: '@opentelemetry/${{ matrix.package }}'
+      FORCE_COLOR: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout semantic-conventions-conformance runner
+        if: matrix.setup == 'steps'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: adityareddy-dev/semantic-conventions-conformance
+          ref: ${{ env.SEMCONV_CONFORMANCE_REF }}
+          path: .conformance-runner
+          persist-credentials: false
+      - name: Move runner outside workspace and read pinned Weaver version
+        if: matrix.setup == 'steps'
+        id: runner
+        run: |
+          set -euo pipefail
+          runner_dir="$RUNNER_TEMP/semantic-conventions-conformance"
+          rm -rf "$runner_dir"
+          mv .conformance-runner "$runner_dir"
+          weaver_version="$(grep -E '^WEAVER_VERSION=' "$runner_dir/tools/runner/src/opentelemetry/conformance/versions.env" | cut -d= -f2)"
+          test -n "$weaver_version"
+          echo "dir=$runner_dir" >> "$GITHUB_OUTPUT"
+          echo "weaver_version=$weaver_version" >> "$GITHUB_OUTPUT"
+      - name: Set up Python
+        if: matrix.setup == 'steps'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Set up uv
+        if: matrix.setup == 'steps'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Install locked GenAI conformance runner
+        if: matrix.setup == 'steps'
+        env:
+          RUNNER_DIR: ${{ steps.runner.outputs.dir }}
+        run: |
+          set -euo pipefail
+          uv sync --frozen --project "$RUNNER_DIR/tools/gen-ai/runner"
+          echo "$RUNNER_DIR/tools/gen-ai/runner/.venv/bin" >> "$GITHUB_PATH"
+      - name: Set up Weaver
+        if: matrix.setup == 'steps'
+        uses: open-telemetry/weaver/.github/actions/setup-weaver@5772036ba0f71414a09c2d57d1bd0eea05f726ef # v0.30.0
+        with:
+          version: ${{ steps.runner.outputs.weaver_version }}
+
+      - name: Set up conformance
+        if: matrix.setup == 'action'
+        uses: adityareddy-dev/semantic-conventions-conformance/.github/actions/setup-conformance@7d7abc243c9c0facad085db7c5c9ed295c33cb00
+        with:
+          runner: gen-ai
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install workspace dependencies
+        run: npm ci --ignore-scripts
+      - name: Compile package and workspace dependencies
+        run: npx nx run-many -t compile -p "$PKG_NAME"
+
+      - name: Run conformance tests
+        run: npm run test:conformance -w "$PKG_NAME"
+      - name: Upload conformance data
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.package }}-${{ matrix.setup }}
+          path: packages/${{ matrix.package }}/coverage/conformance-data.json
